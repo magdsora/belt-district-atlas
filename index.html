@@ -212,6 +212,7 @@
       <div class="panel detail" id="detail"><h2>District</h2><p class="hint">Hover over the map for details. Click to keep one here, or Cmd-click (Ctrl-click) to add several and see their totals.</p></div>
       <div class="panel"><h2 id="list1title">Most cases</h2><div class="list" id="list1"></div></div>
       <div class="panel"><h2 id="list2title">Dashboard districts with no outline</h2><div class="list" id="list2"></div></div>
+      <div class="panel" id="dcpanel" hidden><h2 id="list3title">How complete the dashboard is</h2><div class="src" id="list3"></div></div>
     </aside>
   </div>
 
@@ -709,7 +710,8 @@
         : stats.countries.map((c, ci) => (K[ci] && K[ci][y] ? line(esc(c), K[ci][y], false) : "")).join("");
       $("list2title").textContent = "How complete the bulletins are, " + (one ? countryName(state.country) : y);
       L2.innerHTML = '<table><thead><tr><th>' + (one ? "Year" : "Country") + '</th><th class="r">Weeks 1\u201326 with a figure</th><th class="r">Epidemic districts named</th><th class="r">WHO\'s year-end count</th></tr></thead><tbody>' + body + "</tbody></table>" +
-        '<p class="hint">A bulletin with no figure for a country says nothing about its districts that week. Where WHO\'s own year-end count of epidemic districts is above the number the weekly bulletins named, epidemics were reported late and are missing here. 2018 has no year-end table.</p>' +
+        '<p class="hint">A bulletin with no figure for a country says nothing about its districts that week. Where WHO\'s own year-end count of epidemic districts is above the number the weekly bulletins named, epidemics were reported late and are missing here.</p>' +
+        '<p class="hint"><b>How it is counted.</b> <i>Weeks 1–26 with a figure</i>: of that year\'s in-season bulletins, how many carry a case figure in the country\'s row of the weekly table. Off-season bulletins cover four or five weeks at once and are left out. <i>WHO\'s year-end count</i>: the districts in epidemic in the year-end summary table of the year\'s last bulletin (2018 read by hand from the bulletin of weeks 49–52).</p>' +
         (un.length ? '<p class="hint"><b>Named in ' + y + " but not placed on the map:</b></p>" + this.table(un, (r) => r[8] + ", " + countryName(r[0])) + '<p class="hint">The bulletin\'s name fits more than one district, and it doesn\'t say which.</p>' : "");
       L2.parentElement.hidden = false;
     },
@@ -719,11 +721,19 @@
     },
     source() {
       const n = this.rowsAll.length, un = this.rowsAll.filter((r) => r[4] < 0).length, chk = this.rowsAll.filter((r) => r[7] & 4).length, old = this.rowsAll.filter((r) => r[7] & 1).length;
+      // each country over 2010-20: share of in-season bulletins with a figure, epidemic districts named, WHO's year-end count
+      const KK = bullData.complete || {}, tot = stats.countries.map((c, ci) => {
+        const ys = Object.values(KK[ci] || {}), sum = (j) => ys.reduce((a, v) => a + (v[j] == null ? 0 : v[j]), 0);
+        return [c, sum(1) ? sum(0) / sum(1) : 0, sum(2), sum(3)];
+      }).sort((a, b) => b[1] - a[1]);
+      const low = tot.filter(([, , nm, ye]) => ye && nm / ye < 0.85);
       return "<p>The districts WHO's weekly meningitis bulletins named in alert or in epidemic, 2010\u20132020, with the attack rate as printed. <b>Zhengyang</b> and <b>ZhouZheng</b> read every bulletin and extracted them by hand: " +
         "<b>" + fmt(n) + " district-weeks</b> in the nine countries, " + fmt(n - un) + " of them placed on the map.</p>" +
-        "<p><b>Alerts compare only from 2016.</b> Until 2015 an alert was called at 5 cases per 100,000, from 2016 at 3. The " + fmt(old) + " alerts of 2010\u201315 are striped and can't be compared with later years. Epidemics were called at 10 per 100,000 in every year and compare across all of them.</p>" +
+        "<p><b>Alerts compare only from 2016.</b> Until 2015 an alert was called at 5 cases per 100,000, from 2016 at 3. The " + fmt(old) + " alerts of 2010\u201315 are striped and can't be compared with later years. Epidemics were called at 10 per 100,000 in every year and compare across all of them. Every alert and epidemic shown is WHO's own call as printed in the bulletin; none is recomputed.</p>" +
         "<p><b>What the bulletins leave out.</b> They name a district only when it is over a threshold, and give no figure for the others. Some weeks have no bulletin, and outside the season one bulletin covers four or five weeks. A blank district was not named; that is not the same as no cases.</p>" +
-        "<p><b>How complete, by country.</b> The table further down gives, for each country and year, how many in-season bulletins carry a figure for it and how many epidemic districts they name against WHO's own year-end count. Benin, Burkina Faso, Chad, Niger and Togo are nearly complete in most years. Cameroon is not: its weekly bulletins carry almost none of its epidemics. Nigeria in 2017 names 20 of WHO's 35 epidemic districts.</p>" +
+        "<p><b>How complete, by country.</b> The table further down gives, for each country and year, how many in-season bulletins carry a figure for it and how many epidemic districts they name against WHO's own year-end count. Over 2010–20 the in-season bulletins carry a figure for " +
+        tot.map(([c, s]) => c + " in " + Math.round(100 * s) + "%").join(", ") + " of weeks." +
+        (low.length ? " They name most of the districts WHO's year-end tables count in epidemic, except in " + low.map(([c, , nm, ye]) => c + " (" + nm + " of " + ye + ")").join(" and ") + "." : "") + "</p>" +
         "<p>" + chk + " of the " + fmt(n) + " rows are still being checked against the bulletin, and " + un + " could not be placed because the name fits two districts. Each row links to its bulletin.</p>";
     },
   };
@@ -833,8 +843,8 @@
     allSels().forEach((sel) => sel.filter(picked).raise());
     renderChadLabels();
     $("srcpanel").hidden = !X; if (X) $("srcbody").innerHTML = X.source();
-    // in the Bulletins tab the completeness table sits straight under the summary
-    [[$("stats").parentElement, 0], [$("list2").parentElement, state.view === "bull" ? 1 : 5], [$("srcpanel"), 2], [$("detail"), 3], [$("list1").parentElement, 4]].forEach(([el, k]) => { el.style.order = k; });
+    // in the Bulletins tab the completeness table sits straight under the summary, and so does the dashboard's in its tabs
+    [[$("stats").parentElement, 0], [$("dcpanel"), 1], [$("list2").parentElement, state.view === "bull" ? 1 : 5], [$("srcpanel"), 2], [$("detail"), 3], [$("list1").parentElement, 4]].forEach(([el, k]) => { el.style.order = k; });
     const step = !X && prevYear !== null && prevYear !== y && prevLevel === state.level;
     const changed = step ? F().filter((f) => on(f, y) && !on(f, prevYear) && inSel(f.properties.c) && !f.properties.k) : [];
     if (step) lastChanged = changed.length;
@@ -1215,9 +1225,28 @@
     L2.parentElement.hidden = false;
   }
 
+  // how complete the dashboard is: one row per country for the year shown, or per year when one country is chosen
+  function renderDashComplete(y) {
+    const P = $("dcpanel"), L = $("list3"), K = stats.dashComplete || {}, WD = stats.withdrawn || {};
+    if (pv() || state.view === "bounds" || seasonView() || y < 2021 || state.country >= NSTUDY) { P.hidden = true; return; }
+    const one = state.country >= 0, pct = (v) => (v[1] ? (100 * v[0] / v[1]).toFixed(1) : "0.0");
+    const line = (label, v, bold) => "<tr><td>" + (bold ? "<b>" + label + "</b>" : label) + '</td><td class="r">' + pct(v) + "%" +
+      (v[1] && v[0] / v[1] < 0.9 ? '<span class="tag">gaps</span>' : "") + '</td><td class="r">' + fmt(v[2]) + '</td><td class="r">' + v[3] + "</td></tr>";
+    const body = one ? Object.keys(K[state.country] || {}).map((yy) => line(yy, K[state.country][yy], +yy === y)).join("")
+      : stats.countries.map((c, ci) => (K[ci] && K[ci][y] ? line(esc(c), K[ci][y], false) : "")).join("");
+    const wd = [];
+    Object.keys(WD).forEach((ci) => Object.keys(WD[ci]).forEach((yy) => { if (inSel(+ci)) wd.push(countryName(+ci) + " " + yy + " (" + fmt(WD[ci][yy][0]) + " district-weeks, " + fmt(WD[ci][yy][1]) + " cases, kept from the pull of " + WD[ci][yy][2] + ")"); }));
+    $("list3title").textContent = "How complete the dashboard is, " + (one ? countryName(state.country) : y);
+    L.innerHTML = '<table><thead><tr><th>' + (one ? "Year" : "Country") + '</th><th class="r">Weeks reported</th><th class="r">Districts</th><th class="r">To week</th></tr></thead><tbody>' + body + "</tbody></table>" +
+      '<p class="hint"><b>How it is counted.</b> For every district the dashboard lists that year, take the weeks from week 1 to the country\'s last week with any figure. <i>Weeks reported</i> is the share of those district-weeks that carry a case figure. A blank is no report, not zero. Districts the dashboard never lists in a year are not counted.</p>' +
+      (wd.length ? '<p class="hint"><b>Withdrawn by WHO.</b> ' + esc(wd.join("; ")) + ". These weeks have since left WHO's dashboard; the Atlas keeps them with the figures of the last pull that had them.</p>" : "");
+    P.hidden = false;
+  }
+
   function renderLists() {
     const y = state.year, L1 = $("list1"), w = state.week;
     const Word = isReg() ? "Region" : "District";
+    renderDashComplete(y);
     if (pv()) pv().lists();
     else if (state.view === "cases") {
       const wk = weekMode();
